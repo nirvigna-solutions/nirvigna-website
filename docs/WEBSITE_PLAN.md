@@ -20,17 +20,54 @@ Setup, done once by a repository admin before the first merge to `main`:
    record of the intended domain.
 3. At GoDaddy: the four apex `A` records for GitHub Pages (`185.199.108.153`, `185.199.109.153`, `185.199.110.153`,
    `185.199.111.153`), `www` `CNAME` to `nirvigna-solutions.github.io`, and the GitHub domain-verification `TXT` record
-   (verify the domain for the organisation to prevent takeover). **Titan's MX, SPF and DKIM records stay exactly as they
-   are**; check mail in both directions afterwards.
+   (verify the domain for the organisation to prevent takeover). **The mail records (MX, SPF, DKIM) stay exactly as they
+   are**; check mail in both directions afterwards. (Mail provider: to confirm, see "Hosting status" below.)
 4. Once GitHub has issued the certificate, turn on "Enforce HTTPS".
 5. Contact form: leave the repository variable `PUBLIC_CONTACT_ENDPOINT` unset until the backend exists (no form is rendered).
    Setting it and re-running the deploy adds the form, and the CSP meta tag follows automatically.
 
 Rollback: unpublish the site (Settings → Pages, or `gh api -X DELETE repos/nirvigna-solutions/nirvigna-website/pages`) and, if
-needed, remove the Pages `A`/`CNAME` records at GoDaddy. Never touch the Titan records.
+needed, remove the Pages `A`/`CNAME` records at GoDaddy. Never touch the mail records.
 
 GitHub Pages serves `/path/` as `/path/index.html` and answers unknown paths with `404.html` and status 404, so it needs none of
 the CloudFront workarounds in the launch checklist.
+
+### Hosting status (17-12-2026)
+
+- Still on **GitHub Pages**. The AWS S3 + CloudFront + ACM move (launch checklist below) is still future work.
+- Custom domain `nirvigna.co`; Let's Encrypt certificate issued by GitHub for `nirvigna.co` and `www.nirvigna.co`, expires
+  17-03-2027 and renews automatically. "Enforce HTTPS" is on.
+- All four addresses (`http`/`https`, `www`/apex) end at `https://nirvigna.co/`.
+- `.github/workflows/live-check.yml` checks this every day (see CI).
+- **Mail provider: to confirm.** This plan says Titan, but the live MX records point to GoDaddy (`secureserver.net`). Do not
+  assume either until the domain owner confirms.
+
+### DNS do-not-touch
+
+**Never change, delete or "clean up" the MX, SPF, DKIM or any other mail record for `nirvigna.co`** while working on the
+website, Pages or a DNS move. A wrong edit stops mail to support@nirvigna.co. When DNS moves, copy these records exactly and check
+mail in both directions afterwards.
+
+### Open items (owner TBD)
+
+1. **GitHub organisation domain-verification `TXT` record** for `nirvigna.co` (Org settings → Pages → Add a domain), to
+   prevent domain takeover. Not present on 17-12-2026. Severity: medium. Needs GoDaddy and GitHub organisation owner access.
+2. **Four apex `AAAA` records** for GitHub Pages (`2606:50c0:8000::153`, `2606:50c0:8001::153`, `2606:50c0:8002::153`,
+   `2606:50c0:8003::153`). Optional, recommended by GitHub. Severity: low. Needs GoDaddy access.
+3. **Confirm the mail provider** (Titan or GoDaddy) **before any DNS edit**, and correct this plan.
+
+### Incident: certificate name error (fixed 17-12-2026)
+
+| | |
+|---|---|
+| Reported | 06-11-2026 |
+| Symptom | `https://nirvigna.co` and `https://www.nirvigna.co` failed in browsers with `ERR_CERT_COMMON_NAME_INVALID`. |
+| Root cause | GitHub Pages never issued a certificate for `nirvigna.co`, so it served its default `*.github.io` certificate. DNS was correct; there is no CAA record blocking Let's Encrypt. |
+| Fix | Removed and re-added the custom domain in the repository's Pages settings. The certificate reached "approved" at 13:28 IST on 17-12-2026; "Enforce HTTPS" was then turned on. No code or DNS change. |
+| Downtime | About 1 minute (while the custom domain was removed). |
+| Done by | TBD |
+| Approved by | TBD |
+| Prevention | Daily live check (`.github/workflows/live-check.yml`): fails if a certificate does not cover `nirvigna.co`, expires within 21 days, or a redirect does not end at `https://nirvigna.co/`. |
 
 ## Sitemap and content intent
 
@@ -130,6 +167,12 @@ forbidden-words scan, Playwright at 360/768/1024/1440, Lighthouse CI (Performanc
 ≥ 0.95, median of three runs, `upload.target: filesystem`). Lighthouse reports, the Playwright report and the headers policy
 are kept as Actions artifacts. CI never deploys; deployment is the separate one-job workflow described under Hosting.
 
+Live check (`.github/workflows/live-check.yml`): daily at 09:07 IST (`37 3 * * *` UTC) and on manual dispatch, one job, against
+production only. It checks with `openssl` that both hostnames serve a certificate listing `nirvigna.co` and `www.nirvigna.co`
+that is valid for at least 21 more days, then runs `npm run test:live` (`playwright.live.config.ts`, tests in `tests-live/`,
+Chromium only, HTTPS errors not ignored). It builds and deploys nothing and uses no secrets; a failure sends GitHub's standard
+failed-workflow email. `npm run test:e2e` never runs these tests.
+
 ## Launch checklist for the AWS move (in order)
 
 1. **AWS account and IAM** — dedicated account (or OU), MFA on root, least-privilege deploy role.
@@ -138,8 +181,8 @@ are kept as Actions artifacts. CI never deploys; deployment is the separate one-
      S3 does not serve directory indexes and every page except `/` would fail.
    - Map 403 and 404 from the origin to `/404.html` with response code 404.
    - Build with the production `PUBLIC_CONTACT_ENDPOINT` and create the headers policy from that same build.
-3. **ACM certificate in us-east-1, and DNS.** Domain and email are on GoDaddy with Titan email. When DNS moves, copy Titan's
-   **MX, SPF and DKIM records exactly**, or support@nirvigna.co stops receiving mail. Check mail in both directions after the move.
+3. **ACM certificate in us-east-1, and DNS.** Domain is on GoDaddy; mail provider to confirm (Titan or GoDaddy, see "Hosting
+   status"). When DNS moves, copy the **MX, SPF and DKIM records exactly**, or support@nirvigna.co stops receiving mail. Check mail in both directions after the move.
 4. **DMARC** — publish a DMARC record (start with `p=none` and reporting, tighten later).
 5. **Form backend, with DPDP review** — implement the contract above; data stored in India; settle retention, processors and
    access; test the 303 path with JavaScript disabled and the CORS path with it enabled.

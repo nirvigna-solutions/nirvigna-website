@@ -12,6 +12,7 @@
     "scan": "node scripts/scan-forbidden.mjs build-test/site && node scripts/scan-forbidden.mjs build-noform/site",
     "test:unit": "node --test \"scripts/*.test.mjs\"",
     "test:e2e": "playwright test",
+    "test:live": "playwright test --config playwright.live.config.ts",
     "lhci": "lhci autorun",
     "serve": "node scripts/serve.mjs build/site 4321"
   },
