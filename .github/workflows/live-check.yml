@@ -1,0 +1,57 @@
+name: Live check
+
+# Daily check of production https://nirvigna.co: certificate names and expiry, then the Playwright live smoke test
+# (docs/WEBSITE_PLAN.md, CI). Builds nothing, deploys nothing, uses no secrets. A failure sends GitHub's standard
+# failed-workflow email.
+on:
+  schedule:
+    - cron: '37 3 * * *' # 09:07 IST
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: live-check
+  cancel-in-progress: true
+
+jobs:
+  live:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Certificate covers nirvigna.co and is valid for 21+ days
+        run: |
+          set -euo pipefail
+          for host in nirvigna.co www.nirvigna.co; do
+            cert="$(echo | openssl s_client -connect "$host:443" -servername "$host" -verify_return_error 2>/dev/null | openssl x509)"
+            san="$(openssl x509 -noout -ext subjectAltName <<<"$cert")"
+            echo "$host: $(openssl x509 -noout -subject -enddate <<<"$cert" | tr '\n' ' ')"
+            echo "$san"
+            for name in nirvigna.co www.nirvigna.co; do
+              if ! grep -Eq "DNS:${name//./\\.}(,|$)" <<<"$san"; then
+                echo "::error::Certificate served for $host does not list $name"
+                exit 1
+              fi
+            done
+            if ! openssl x509 -noout -checkend $((21 * 24 * 3600)) <<<"$cert" >/dev/null; then
+              echo "::error::Certificate served for $host expires within 21 days"
+              exit 1
+            fi
+          done
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install Playwright Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: Playwright live smoke test
+        run: npm run test:live
